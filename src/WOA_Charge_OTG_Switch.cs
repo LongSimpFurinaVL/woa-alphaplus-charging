@@ -90,6 +90,9 @@ namespace WoaChargeOtgSwitch
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool DestroyIcon(IntPtr hIcon);
     }
 
     #region CoreAudio COM Interop (Fixes LG G8 Windows Speaker 100%-or-0% Hardware Volume Bug)
@@ -244,6 +247,72 @@ namespace WoaChargeOtgSwitch
             }
         }
 
+        static Icon BuildStatusIcon(int mode) // 0=battery, 1=charging lightning, 2=OTG 5V
+        {
+            using (var bmp = new Bitmap(32, 32))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+
+                if (mode == 1)
+                {
+                    // Green battery body + bright yellow lightning bolt
+                    using (var fill = new SolidBrush(Color.FromArgb(34, 197, 94)))
+                    using (var pen = new Pen(Color.White, 2f))
+                    {
+                        g.FillRectangle(fill, 4, 7, 21, 18);
+                        g.DrawRectangle(pen, 4, 7, 21, 18);
+                        g.FillRectangle(Brushes.White, 25, 12, 3, 8);
+                    }
+                    PointF[] bolt = {
+                        new PointF(16f, 8f), new PointF(10f, 17f), new PointF(15f, 17f),
+                        new PointF(12f, 24f), new PointF(20f, 14f), new PointF(15f, 14f)
+                    };
+                    using (var yBrush = new SolidBrush(Color.FromArgb(255, 230, 40)))
+                    {
+                        g.FillPolygon(yBrush, bolt);
+                    }
+                }
+                else if (mode == 2)
+                {
+                    // Blue OTG 5V badge
+                    using (var fill = new SolidBrush(Color.FromArgb(37, 99, 235)))
+                    using (var pen = new Pen(Color.White, 2f))
+                    using (var f = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+                    {
+                        g.FillEllipse(fill, 2, 2, 28, 28);
+                        g.DrawEllipse(pen, 2, 2, 28, 28);
+                        g.DrawString("OTG", f, Brushes.White, new PointF(3f, 8f));
+                    }
+                }
+                else
+                {
+                    // Clean white/gray battery outline
+                    using (var fill = new SolidBrush(Color.FromArgb(148, 163, 184)))
+                    using (var pen = new Pen(Color.White, 2f))
+                    {
+                        g.FillRectangle(fill, 4, 7, 21, 18);
+                        g.DrawRectangle(pen, 4, 7, 21, 18);
+                        g.FillRectangle(Brushes.White, 25, 12, 3, 8);
+                    }
+                }
+
+                IntPtr hIcon = bmp.GetHicon();
+                try
+                {
+                    using (var tmp = Icon.FromHandle(hIcon))
+                    {
+                        return (Icon)tmp.Clone();
+                    }
+                }
+                finally
+                {
+                    Native.DestroyIcon(hIcon);
+                }
+            }
+        }
+
         public static void RunTrayDaemon()
         {
             bool createdNew;
@@ -252,19 +321,23 @@ namespace WoaChargeOtgSwitch
                 if (!createdNew) return;
 
                 var ctx = new ApplicationContext();
+                int lastMode = -1;
                 var tray = new NotifyIcon
                 {
-                    Icon = SystemIcons.Information,
-                    Text = "LG G8 Fix Am Luong Loa (Software Volume Sync)",
+                    Icon = BuildStatusIcon(0),
+                    Text = "LG G8 WOA: Dang khoi dong...",
                     Visible = true
                 };
 
                 var menu = new ContextMenuStrip();
+                menu.Items.Add("Bat SAC PIN (USB Charge)", null, (s, e) => SwitchHelper.SwitchToCharge());
+                menu.Items.Add("Bat CONG CHUYEN DL (5V OTG)", null, (s, e) => SwitchHelper.SwitchToOtg());
+                menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Mo bang dieu khien WOA Sac / OTG", null, (s, e) =>
                 {
                     try { Process.Start(Application.ExecutablePath); } catch { }
                 });
-                menu.Items.Add("Thoat Fix Am Luong", null, (s, e) =>
+                menu.Items.Add("Thoat", null, (s, e) =>
                 {
                     tray.Visible = false;
                     Application.ExitThread();
@@ -275,16 +348,58 @@ namespace WoaChargeOtgSwitch
                     try { Process.Start(Application.ExecutablePath); } catch { }
                 };
 
+                int tickCounter = 0;
                 var t = new System.Windows.Forms.Timer { Interval = 180 };
                 t.Tick += (s, e) =>
                 {
                     float pct; int cnt; string err;
                     SyncMasterToSessions(out pct, out cnt, out err);
+
+                    if ((tickCounter++ % 8) == 0)
+                    {
+                        Native.SYSTEM_POWER_STATUS ps;
+                        Native.GetSystemPowerStatus(out ps);
+                        string batPct = ps.BatteryLifePercent <= 100 ? ps.BatteryLifePercent + "%" : "?";
+
+                        int newMode = 0;
+                        string tip = "LG G8: Dung pin " + batPct + " | Loa=" + Math.Round(pct) + "%";
+
+                        Native.LGE_SMB5_STATUS st;
+                        int drvErr;
+                        if (SwitchHelper.TryGetDriverStatus(out st, out drvErr))
+                        {
+                            bool vbus = (st.UsbinRtSts & 0x10) != 0;
+                            bool otg = (st.OtgCmd & 0x01) != 0;
+                            int stg = st.ChgrStatus1 & 7;
+                            bool charging = vbus && (stg >= 1 && stg <= 5);
+                            if (otg || st.ActiveMode == 2)
+                            {
+                                newMode = 2;
+                                tip = "LG G8: OTG 5V Host | Pin " + batPct;
+                            }
+                            else if (charging || (vbus && st.ActiveMode == 1))
+                            {
+                                newMode = 1;
+                                tip = "LG G8: DANG SAC (" + batPct + ") | ICL=" + (st.IclStatus * 50) + "mA";
+                            }
+                        }
+
+                        if (newMode != lastMode)
+                        {
+                            Icon old = tray.Icon;
+                            tray.Icon = BuildStatusIcon(newMode);
+                            if (old != null) old.Dispose();
+                            lastMode = newMode;
+                        }
+                        if (tip.Length > 63) tip = tip.Substring(0, 63);
+                        tray.Text = tip;
+                    }
                 };
                 t.Start();
 
                 Application.Run(ctx);
                 tray.Visible = false;
+                if (tray.Icon != null) tray.Icon.Dispose();
             }
         }
     }
