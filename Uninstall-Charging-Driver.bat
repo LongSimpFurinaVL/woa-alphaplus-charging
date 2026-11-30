@@ -27,6 +27,10 @@ powershell -NoProfile -Command ^
 pnputil /restart-device "ACPI\OPLG0800\0" >nul 2>&1
 del /f /q "%SystemRoot%\System32\drivers\G8OemPanel_Fixed.sys" >nul 2>&1
 
+del /f /q "%USERPROFILE%\Desktop\WOA Chuyen Sac - OTG.lnk" >nul 2>&1
+del /f /q "%USERPROFILE%\Desktop\Bat SAC PIN (USB Charge).lnk" >nul 2>&1
+del /f /q "%USERPROFILE%\Desktop\Bat CONG CHUYEN DL (OTG).lnk" >nul 2>&1
+del /f /q "%USERPROFILE%\Desktop\Do Sang 25% (Tiet Kiem Pin).lnk" >nul 2>&1
 del /f /q "C:\Users\Public\Desktop\WOA Chuyen Sac - OTG.lnk" >nul 2>&1
 del /f /q "C:\Users\Public\Desktop\Bat SAC PIN (USB Charge).lnk" >nul 2>&1
 del /f /q "C:\Users\Public\Desktop\Bat CONG CHUYEN DL (OTG).lnk" >nul 2>&1
