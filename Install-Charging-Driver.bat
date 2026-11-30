@@ -75,7 +75,8 @@ powershell -NoProfile -Command ^
   "$s3 = $ws.CreateShortcut(\"$pub\Bat CONG CHUYEN DL (OTG).lnk\"); $s3.TargetPath = 'C:\WOA-Tools\WOA_Charge_OTG_Switch.exe'; $s3.Arguments = '--otg'; $s3.Save();" ^
   "$s4 = $ws.CreateShortcut(\"$pub\Do Sang 25%% (Tiet Kiem Pin).lnk\"); $s4.TargetPath = 'C:\WOA-Tools\WOA_Charge_OTG_Switch.exe'; $s4.Arguments = '--bright25'; $s4.Save();"
 
-echo [7/7] Starting LgeSmb5Charger Driver, Volume Fix, Charging ^& 25%% Brightness...
+echo [7/7] Starting LgeSmb5Charger Driver, Volume Fix, MPO Notch Fix, Charging ^& 25%% Brightness...
+reg add "HKLM\SOFTWARE\Microsoft\Windows\Dwm" /v OverlayTestMode /t REG_DWORD /d 5 /f >nul
 sc.exe start LgeSmb5Charger
 reg add "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v "WoaLgG8VolFix" /t REG_SZ /d "\"C:\WOA-Tools\WOA_Charge_OTG_Switch.exe\" --volfix" /f >nul
 start "" "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" --volfix
