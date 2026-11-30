@@ -462,21 +462,50 @@ namespace WoaChargeOtgSwitch
                 "\"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1," + pct + ")\"");
         }
 
+        public static bool IsAdmin()
+        {
+            try
+            {
+                var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+                var p = new System.Security.Principal.WindowsPrincipal(id);
+                return p.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
+        }
+
         public static string SwitchToCharge()
         {
+            if (!IsAdmin())
+            {
+                try
+                {
+                    var p = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--charge") { Verb = "runas", UseShellExecute = true });
+                    if (p != null) p.WaitForExit(10000);
+                }
+                catch { }
+            }
             SetUrsRoleMode(2);
             int err;
             if (!SetDriverMode(Native.LGE_USB_MODE_CHARGE, out err))
             {
                 RunCmd("sc.exe", "start LgeSmb5Charger");
                 if (!SetDriverMode(Native.LGE_USB_MODE_CHARGE, out err))
-                    return "Da bat URS USB Charge (Role=2). Luu y: Driver LgeSmb5Charger chua chay (Err=" + err + ").";
+                    return "Da bat URS USB Charge (Role=2). Driver Err=" + err;
             }
             return "DA BAT CHE DO SAC PIN (USB-C Charge 4.38V / 2000mA)!";
         }
 
         public static string SwitchToOtg()
         {
+            if (!IsAdmin())
+            {
+                try
+                {
+                    var p = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--otg") { Verb = "runas", UseShellExecute = true });
+                    if (p != null) p.WaitForExit(10000);
+                }
+                catch { }
+            }
             int err;
             SetDriverMode(Native.LGE_USB_MODE_OTG_HOST, out err);
             SetUrsRoleMode(1);
@@ -486,14 +515,14 @@ namespace WoaChargeOtgSwitch
 
     class MainForm : Form
     {
-        Label lblStatus;
+        TextBox txtStatus;
         Button btnCharge, btnOtg, btnBright, btnVolFix, btnRefresh;
         System.Windows.Forms.Timer timer;
 
         public MainForm()
         {
             Text = "LG G8 (alphaplus) - WOA Sac, OTG, Do Sang & Am Luong";
-            ClientSize = new Size(560, 470);
+            ClientSize = new Size(580, 520);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -502,45 +531,47 @@ namespace WoaChargeOtgSwitch
 
             var title = new Label
             {
-                Text = "LG G8 ThinQ (WOA) - Dieu Khien Phan Cung",
-                Font = new Font("Segoe UI", 13, FontStyle.Bold),
+                Text = "LG G8 ThinQ (WOA) - Dieu Khien & Telemetry",
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 ForeColor = Color.FromArgb(120, 200, 255),
-                Location = new Point(18, 14),
-                Size = new Size(524, 30)
+                Location = new Point(16, 12),
+                Size = new Size(548, 28)
             };
 
-            lblStatus = new Label
+            txtStatus = new TextBox
             {
-                Font = new Font("Consolas", 10, FontStyle.Regular),
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Consolas", 9, FontStyle.Regular),
                 BackColor = Color.FromArgb(34, 38, 46),
                 ForeColor = Color.FromArgb(230, 235, 240),
-                Location = new Point(18, 52),
-                Size = new Size(524, 215),
-                Padding = new Padding(10),
+                Location = new Point(16, 46),
+                Size = new Size(548, 270),
                 BorderStyle = BorderStyle.FixedSingle
             };
 
             btnCharge = new Button
             {
-                Text = "BAT SAC PIN\n(USB-C Charge)",
-                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Text = "BAT SAC PIN (USB Charge)",
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
                 BackColor = Color.FromArgb(34, 139, 84),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(18, 280),
-                Size = new Size(254, 64)
+                Location = new Point(16, 326),
+                Size = new Size(266, 60)
             };
             btnCharge.Click += (s, e) => { string msg = SwitchHelper.SwitchToCharge(); RefreshStatus(msg); };
 
             btnOtg = new Button
             {
-                Text = "BAT CONG CHUYEN DL\n(5V OTG Host / Hub)",
-                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Text = "BAT CONG CHUYEN DL (OTG)",
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
                 BackColor = Color.FromArgb(38, 108, 198),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(288, 280),
-                Size = new Size(254, 64)
+                Location = new Point(298, 326),
+                Size = new Size(266, 60)
             };
             btnOtg.Click += (s, e) => { string msg = SwitchHelper.SwitchToOtg(); RefreshStatus(msg); };
 
@@ -551,8 +582,8 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(126, 68, 186),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(18, 356),
-                Size = new Size(524, 44)
+                Location = new Point(16, 396),
+                Size = new Size(548, 44)
             };
             btnVolFix.Click += (s, e) =>
             {
@@ -569,8 +600,8 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(186, 110, 28),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(18, 410),
-                Size = new Size(340, 44)
+                Location = new Point(16, 450),
+                Size = new Size(360, 44)
             };
             btnBright.Click += (s, e) => { SwitchHelper.ApplyBrightness(25); RefreshStatus("Da dat do sang ve 25%."); };
 
@@ -581,12 +612,12 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(65, 70, 82),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(372, 410),
-                Size = new Size(170, 44)
+                Location = new Point(390, 450),
+                Size = new Size(174, 44)
             };
             btnRefresh.Click += (s, e) => RefreshStatus(null);
 
-            Controls.AddRange(new Control[] { title, lblStatus, btnCharge, btnOtg, btnVolFix, btnBright, btnRefresh });
+            Controls.AddRange(new Control[] { title, txtStatus, btnCharge, btnOtg, btnVolFix, btnBright, btnRefresh });
 
             timer = new System.Windows.Forms.Timer { Interval = 2500 };
             timer.Tick += (s, e) => RefreshStatus(null);
@@ -603,9 +634,9 @@ namespace WoaChargeOtgSwitch
                 case 0: return "Inhibit";
                 case 1: return "Trickle";
                 case 2: return "Pre-Charge";
-                case 3: return "Fast-Charge (CC)";
-                case 4: return "Taper (CV)";
-                case 5: return "Full / Term";
+                case 3: return "Fast-Charge(CC)";
+                case 4: return "Taper(CV)";
+                case 5: return "Full/Term";
                 case 6: return "Pause";
                 default: return "Disabled";
             }
@@ -619,7 +650,7 @@ namespace WoaChargeOtgSwitch
             string acStr = ps.ACLineStatus == 1 ? "Dang cam sac (AC)" : "Dung pin";
 
             int urs = SwitchHelper.GetUrsRoleMode();
-            string ursStr = urs == 2 ? "2 (Function / Sac)" : (urs == 1 ? "1 (Host / OTG)" : urs.ToString());
+            string ursStr = urs == 2 ? "2 (Function/Sac)" : (urs == 1 ? "1 (Host/OTG)" : urs.ToString());
 
             float volPct; int sessCnt; string volErr;
             bool volOk = CoreAudioVolumeFix.SyncMasterToSessions(out volPct, out sessCnt, out volErr);
@@ -628,29 +659,31 @@ namespace WoaChargeOtgSwitch
             Native.LGE_SMB5_STATUS st;
             int err;
             string info = "";
-            if (!string.IsNullOrEmpty(banner)) info += ">> " + banner + "\r\n\r\n";
-            info += "Windows Pin  : " + batPct + " | " + acStr + "\r\n";
+            if (!string.IsNullOrEmpty(banner)) info += ">> " + banner + "\r\n";
+            info += "Pin Windows  : " + batPct + " | " + acStr + " | Admin=" + (SwitchHelper.IsAdmin() ? "YES" : "NO") + "\r\n";
             info += "URS RoleMode : " + ursStr + "\r\n";
-            info += "Fix Am Luong : " + (daemonOn ? "DANG BAT" : "TAT") +
+            info += "Fix Am Luong : " + (daemonOn ? "BAT" : "TAT") +
                     (volOk ? (" (Master=" + Math.Round(volPct) + "%, App=" + sessCnt + ")") : (" (" + volErr + ")")) + "\r\n";
 
             if (SwitchHelper.TryGetDriverStatus(out st, out err))
             {
-                string drvMode = st.ActiveMode == 1 ? "SAC PIN (Charge)" : (st.ActiveMode == 2 ? "CONG CHUYEN (OTG 5V)" : "Passive");
+                string drvMode = st.ActiveMode == 1 ? "CHARGE" : (st.ActiveMode == 2 ? "OTG_5V" : "PASSIVE");
                 bool vbus = (st.UsbinRtSts & 0x10) != 0;
                 bool otg = (st.OtgCmd & 0x01) != 0;
-                info += "Driver SMB5  : DANG CHAY (" + drvMode + ")\r\n";
-                info += "Trang thai   : " + ChgStage(st.ChgrStatus1) + " | VBUS=" + (vbus ? "CO" : "KHONG") + " | OTG 5V=" + (otg ? "BAT" : "TAT") + "\r\n";
-                info += "Dong/Ap      : FCC=" + (st.FastChargeCfg * 50) + "mA | ICL=" + (st.IclStatus * 50) + "mA | FV=" + (3600 + st.FloatVoltageCfg * 10) + "mV\r\n";
-                info += "Watchdog     : Tick #" + st.WatchdogTicks + (st.ThermalFaultPaused != 0 ? " [TAM DUNG DO NHIET/OV]" : " [OK]");
+                info += "Driver SMB5  : RUNNING (" + drvMode + ") | ArbVer=0x" + st.ArbiterVersion.ToString("X") + " | PIDs=0x" + st.MappedPeripherals.ToString("X") + "\r\n";
+                info += "SPMI Status  : LastErr=" + st.LastSpmiStatus + " | Chgr1=0x" + st.ChgrStatus1.ToString("X2") + " (" + ChgStage(st.ChgrStatus1) + ") | Chgr2=0x" + st.ChgrStatus2.ToString("X2") + " | Chgr7=0x" + st.ChgrStatus7.ToString("X2") + "\r\n";
+                info += "Cmd/Enable   : EnCmd=0x" + st.ChargingEnableCmd.ToString("X2") + " | PwrPath=0x" + st.PowerPathStatus.ToString("X2") + " | OtgCmd=0x" + st.OtgCmd.ToString("X2") + " (" + (otg ? "BAT" : "TAT") + ")\r\n";
+                info += "USBIN/TypeC  : Rt=0x" + st.UsbinRtSts.ToString("X2") + " (VBUS=" + (vbus ? "CO" : "KHONG") + ") | CmdIL=0x" + st.UsbinCmdIl.ToString("X2") + " | APSD=0x" + st.ApsdResult.ToString("X2") + "\r\n";
+                info += "TypeC Misc   : Misc=0x" + st.TypecMiscStatus.ToString("X2") + " | ModeCfg=0x" + st.TypecModeCfg.ToString("X2") + "\r\n";
+                info += "Dong/Ap      : FCC=" + (st.FastChargeCfg * 50) + "mA | ICL=" + (st.IclStatus * 50) + "mA | Limit=" + (st.UsbinLimitCfg * 50) + "mA | FV=" + (3600 + st.FloatVoltageCfg * 10) + "mV\r\n";
+                info += "Watchdog     : Tick #" + st.WatchdogTicks + (st.ThermalFaultPaused != 0 ? " [PAUSED: TEMP/OV]" : " [OK]");
             }
             else
             {
-                info += "Driver SMB5  : CHUA CHAY (Err=" + err + ")\r\n";
-                info += "Goi y        : Chay Install-Charging-Driver.bat & Restart 1 lan.";
+                info += "Driver SMB5  : LOI DOC IOCTL (Err=" + err + ")\r\n";
             }
 
-            lblStatus.Text = info;
+            txtStatus.Text = info;
         }
     }
 
