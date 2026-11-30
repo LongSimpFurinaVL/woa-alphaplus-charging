@@ -12,20 +12,21 @@ set "BIN=%~dp0bin"
 if not exist "%BIN%\LgeSmb5Charger.sys" set "BIN=%~dp0"
 
 echo ====================================================================
-echo   LG G8 ThinQ (alphaplus) Windows 11 ARM64 Charging + OTG Installer
-echo   PM8150B SMB5 SPMI Kernel Driver + 1-Tap Charge / OTG Switcher
+echo   LG G8 ThinQ (alphaplus) Windows 11 ARM64 All-in-One Fix v1.1
+echo   1) PM8150B SMB5 USB-C Charging Driver + 1-Tap Charge/OTG Switcher
+echo   2) SW43410 OLED Brightness Flicker ^& Black-Screen Fix (G8OemPanel)
 echo ====================================================================
 echo.
 
-echo [1/6] Enabling TestSigning ^& NoIntegrityChecks in BCD...
+echo [1/7] Enabling TestSigning ^& NoIntegrityChecks in BCD...
 bcdedit /set {current} testsigning on >nul 2>&1
 bcdedit /set {current} nointegritychecks on >nul 2>&1
 
-echo [2/6] Installing Test Signing Certificate...
+echo [2/7] Installing Test Signing Certificate...
 certutil -f -addstore Root "%BIN%\LgeSmb5TestCert.cer" >nul
 certutil -f -addstore TrustedPublisher "%BIN%\LgeSmb5TestCert.cer" >nul
 
-echo [3/6] Installing LgeSmb5Charger.sys to System32\drivers...
+echo [3/7] Installing LgeSmb5Charger.sys to System32\drivers...
 sc.exe stop LgeSmb5Charger >nul 2>&1
 copy /y "%BIN%\LgeSmb5Charger.sys" "%SystemRoot%\System32\drivers\LgeSmb5Charger.sys" >nul
 sc.exe query LgeSmb5Charger >nul 2>&1
@@ -35,7 +36,23 @@ if %errorlevel% neq 0 (
     sc.exe config LgeSmb5Charger type= kernel start= auto error= normal binPath= "System32\drivers\LgeSmb5Charger.sys" >nul
 )
 
-echo [4/6] Applying ACPI DSDT Battery ID Override (fixes 91kOhm LGE_BLT41 DebugBatt trap)...
+echo [4/7] Applying Patched G8OemPanel.sys (Fixes OLED Brightness Flicker ^& Black Screen)...
+if exist "%BIN%\G8OemPanel.sys" (
+    copy /y "%BIN%\G8OemPanel.sys" "%SystemRoot%\System32\drivers\G8OemPanel_Fixed.sys" >nul
+    powershell -NoProfile -Command ^
+      "$svc = 'HKLM:\SYSTEM\CurrentControlSet\Services\G8OemPanel';" ^
+      "if (Test-Path $svc) {" ^
+      "  $cur = (Get-ItemProperty -Path $svc -Name 'ImagePath' -ErrorAction SilentlyContinue).ImagePath;" ^
+      "  $orig = (Get-ItemProperty -Path $svc -Name 'OrigImagePath' -ErrorAction SilentlyContinue).OrigImagePath;" ^
+      "  if (-not $orig -and $cur -and ($cur -notlike '*G8OemPanel_Fixed.sys*')) {" ^
+      "    New-ItemProperty -Path $svc -Name 'OrigImagePath' -PropertyType String -Value $cur -Force | Out-Null;" ^
+      "  }" ^
+      "  Set-ItemProperty -Path $svc -Name 'ImagePath' -Value 'System32\drivers\G8OemPanel_Fixed.sys';" ^
+      "}"
+    pnputil /restart-device "ACPI\OPLG0800\0" >nul 2>&1
+)
+
+echo [5/7] Applying ACPI DSDT Battery ID Override (Fixes 91kOhm LGE_BLT41 DebugBatt trap)...
 if exist "%BIN%\dsdt_lge_charging.aml" (
     if not exist "C:\WOA-Tools" mkdir "C:\WOA-Tools"
     copy /y "%BIN%\dsdt_lge_charging.aml" "C:\WOA-Tools\dsdt_lge_charging.aml" >nul
@@ -46,7 +63,7 @@ if exist "%BIN%\dsdt_lge_charging.aml" (
       "New-ItemProperty -Path $p -Name '00000000' -PropertyType Binary -Value $b -Force | Out-Null"
 )
 
-echo [5/6] Installing WOA_Charge_OTG_Switch.exe ^& Desktop Buttons...
+echo [6/7] Installing WOA_Charge_OTG_Switch.exe ^& Desktop Buttons...
 if not exist "C:\WOA-Tools" mkdir "C:\WOA-Tools"
 copy /y "%BIN%\WOA_Charge_OTG_Switch.exe" "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" >nul
 
@@ -58,17 +75,17 @@ powershell -NoProfile -Command ^
   "$s3 = $ws.CreateShortcut(\"$pub\Bat CONG CHUYEN DL (OTG).lnk\"); $s3.TargetPath = 'C:\WOA-Tools\WOA_Charge_OTG_Switch.exe'; $s3.Arguments = '--otg'; $s3.Save();" ^
   "$s4 = $ws.CreateShortcut(\"$pub\Do Sang 25%% (Tiet Kiem Pin).lnk\"); $s4.TargetPath = 'C:\WOA-Tools\WOA_Charge_OTG_Switch.exe'; $s4.Arguments = '--bright25'; $s4.Save();"
 
-echo [6/6] Starting LgeSmb5Charger Kernel Driver ^& Enabling USB Charging...
+echo [7/7] Starting LgeSmb5Charger Driver, Enabling Charging ^& Safe 25%% Brightness...
 sc.exe start LgeSmb5Charger
 "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" --charge
+"C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" --bright25
 
 echo.
 echo ====================================================================
-echo   CAI DAT HOAN TAT!
-echo   - Driver LgeSmb5Charger.sys da chay ^& tu dong khoi dong cung Windows.
-echo   - Ngoai Desktop da co nut "WOA Chuyen Sac - OTG", "Bat SAC PIN"
-echo     va "Bat CONG CHUYEN DL (OTG)".
-echo   - Khoi dong lai Windows 1 lan de bang DSDT Battery ID moi co hieu luc!
+echo   CAI DAT HOAN TAT (v1.1)!
+echo   - Da cai LgeSmb5Charger.sys ^& nut chuyen Sac Pin / Cổng Chuyển DL (OTG).
+echo   - Da va loi G8OemPanel.sys (het nhap nhay ^& het den man hinh khi keo do sang).
+echo   - Vui long KHOI DONG LAI WINDOWS 1 LAN de DSDT Pin ^& G8OemPanel moi nap day du!
 echo ====================================================================
 start "" "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe"
 pause
