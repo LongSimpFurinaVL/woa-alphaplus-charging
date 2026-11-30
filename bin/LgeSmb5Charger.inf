@@ -1,0 +1,50 @@
+;
+; LgeSmb5Charger.inf
+; Qualcomm PM8150B (SMB5) SPMI Battery Charging & USB-C OTG Boost Driver for LG G8 ThinQ (alphaplus)
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ManufacturerName%
+DriverVer   = 11/30/2026,1.0.0.1
+CatalogFile = LgeSmb5Charger.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 12 ; %SystemRoot%\System32\drivers
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+LgeSmb5Charger.sys = 1
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = LgeSmb5Charger_Device, ROOT\LGESMB5CHARGER
+
+[LgeSmb5Charger_Device.NT]
+CopyFiles = Drivers_Dir
+
+[Drivers_Dir]
+LgeSmb5Charger.sys
+
+[LgeSmb5Charger_Device.NT.Services]
+AddService = LgeSmb5Charger, 0x00000002, LgeSmb5Charger_Service_Inst
+
+[LgeSmb5Charger_Service_Inst]
+DisplayName    = %SvcDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 2 ; SERVICE_AUTO_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\LgeSmb5Charger.sys
+
+[Strings]
+ManufacturerName = "LG G8 WOA Community"
+DiskName         = "LG G8 PM8150B SMB5 Charger Driver Disk"
+DeviceDesc       = "LG G8 PM8150B SMB5 Battery Charger & OTG Controller"
+SvcDesc          = "LG G8 PM8150B SMB5 Battery Charger & OTG Service"

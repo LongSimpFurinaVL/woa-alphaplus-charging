@@ -1,0 +1,19 @@
+LIBRARY ntoskrnl.exe
+EXPORTS
+IoCreateDevice
+IoDeleteDevice
+IoCreateSymbolicLink
+IoDeleteSymbolicLink
+IofCompleteRequest
+MmMapIoSpaceEx
+MmUnmapIoSpace
+KeStallExecutionProcessor
+KeInitializeSpinLock
+KeAcquireSpinLockRaiseToDpc
+KeReleaseSpinLock
+KeInitializeTimerEx
+KeInitializeDpc
+KeSetTimerEx
+KeCancelTimer
+KeFlushQueuedDpcs
+RtlInitUnicodeString
