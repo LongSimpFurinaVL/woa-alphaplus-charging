@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -91,9 +92,209 @@ namespace WoaChargeOtgSwitch
         public static extern bool SetProcessDPIAware();
     }
 
+    #region CoreAudio COM Interop (Fixes LG G8 Windows Speaker 100%-or-0% Hardware Volume Bug)
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumeratorCom { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string pwstrId, out IMMDevice ppDevice);
+        [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr pClient);
+        [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr pClient);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, uint dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        [PreserveSig] int OpenPropertyStore(int stgmAccess, out IntPtr ppProperties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
+        [PreserveSig] int GetState(out int pdwState);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int GetChannelCount(out uint pnChannelCount);
+        [PreserveSig] int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetMasterVolumeLevel(out float pfLevelDB);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float pfLevel);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr AudioSessionGuid, uint StreamFlags, out IntPtr SessionControl);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr AudioSessionGuid, uint StreamFlags, out ISimpleAudioVolume AudioVolume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator SessionEnum);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int SessionCount);
+        [PreserveSig] int GetSession(int SessionCount, [MarshalAs(UnmanagedType.IUnknown)] out object Session);
+    }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISimpleAudioVolume
+    {
+        [PreserveSig] int SetMasterVolume(float fLevel, ref Guid EventContext);
+        [PreserveSig] int GetMasterVolume(out float pfLevel);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid EventContext);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+    }
+
+    static class CoreAudioVolumeFix
+    {
+        static Guid IID_IAudioEndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+        static Guid IID_IAudioSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+        static Guid EventCtx = new Guid("7E4B6C10-55A1-4F3A-9C1B-00004C474738");
+        const uint CLSCTX_ALL = 23;
+
+        public static bool SyncMasterToSessions(out float masterPct, out int sessionCount, out string err)
+        {
+            masterPct = -1f;
+            sessionCount = 0;
+            err = "";
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice dev = null;
+            IAudioEndpointVolume epVol = null;
+            IAudioSessionManager2 mgr = null;
+            IAudioSessionEnumerator sEnum = null;
+
+            try
+            {
+                enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                int hr = enumerator.GetDefaultAudioEndpoint(0 /*eRender*/, 1 /*eMultimedia*/, out dev);
+                if (hr != 0 || dev == null) { err = "No default audio endpoint (hr=0x" + hr.ToString("X8") + ")"; return false; }
+
+                object oVol;
+                hr = dev.Activate(ref IID_IAudioEndpointVolume, CLSCTX_ALL, IntPtr.Zero, out oVol);
+                if (hr != 0 || oVol == null) { err = "Activate IAudioEndpointVolume failed"; return false; }
+                epVol = (IAudioEndpointVolume)oVol;
+
+                float level;
+                hr = epVol.GetMasterVolumeLevelScalar(out level);
+                if (hr != 0) { err = "GetMasterVolumeLevelScalar failed"; return false; }
+                if (level < 0f) level = 0f;
+                if (level > 1f) level = 1f;
+                masterPct = level * 100f;
+
+                object oMgr;
+                hr = dev.Activate(ref IID_IAudioSessionManager2, CLSCTX_ALL, IntPtr.Zero, out oMgr);
+                if (hr != 0 || oMgr == null) { err = "Activate IAudioSessionManager2 failed"; return false; }
+                mgr = (IAudioSessionManager2)oMgr;
+
+                hr = mgr.GetSessionEnumerator(out sEnum);
+                if (hr != 0 || sEnum == null) { err = "GetSessionEnumerator failed"; return false; }
+
+                int count;
+                sEnum.GetCount(out count);
+                sessionCount = count;
+
+                for (int i = 0; i < count; i++)
+                {
+                    object sessObj = null;
+                    try
+                    {
+                        if (sEnum.GetSession(i, out sessObj) == 0 && sessObj != null)
+                        {
+                            ISimpleAudioVolume sav = sessObj as ISimpleAudioVolume;
+                            if (sav != null)
+                            {
+                                float cur;
+                                if (sav.GetMasterVolume(out cur) == 0)
+                                {
+                                    if (Math.Abs(cur - level) > 0.008f)
+                                    {
+                                        sav.SetMasterVolume(level, ref EventCtx);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        if (sessObj != null && Marshal.IsComObject(sessObj))
+                            Marshal.ReleaseComObject(sessObj);
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                err = ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (sEnum != null) Marshal.ReleaseComObject(sEnum);
+                if (mgr != null) Marshal.ReleaseComObject(mgr);
+                if (epVol != null) Marshal.ReleaseComObject(epVol);
+                if (dev != null) Marshal.ReleaseComObject(dev);
+                if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+            }
+        }
+
+        public static void RunTrayDaemon()
+        {
+            bool createdNew;
+            using (var mutex = new Mutex(true, @"Global\WoaLgG8VolFixDaemon", out createdNew))
+            {
+                if (!createdNew) return;
+
+                var ctx = new ApplicationContext();
+                var tray = new NotifyIcon
+                {
+                    Icon = SystemIcons.Information,
+                    Text = "LG G8 Fix Am Luong Loa (Software Volume Sync)",
+                    Visible = true
+                };
+
+                var menu = new ContextMenuStrip();
+                menu.Items.Add("Mo bang dieu khien WOA Sac / OTG", null, (s, e) =>
+                {
+                    try { Process.Start(Application.ExecutablePath); } catch { }
+                });
+                menu.Items.Add("Thoat Fix Am Luong", null, (s, e) =>
+                {
+                    tray.Visible = false;
+                    Application.ExitThread();
+                });
+                tray.ContextMenuStrip = menu;
+                tray.DoubleClick += (s, e) =>
+                {
+                    try { Process.Start(Application.ExecutablePath); } catch { }
+                };
+
+                var t = new System.Windows.Forms.Timer { Interval = 180 };
+                t.Tick += (s, e) =>
+                {
+                    float pct; int cnt; string err;
+                    SyncMasterToSessions(out pct, out cnt, out err);
+                };
+                t.Start();
+
+                Application.Run(ctx);
+                tray.Visible = false;
+            }
+        }
+    }
+    #endregion
+
     class SwitchHelper
     {
         const string UrsKey = @"SYSTEM\CurrentControlSet\Enum\ACPI\QCOM0597\0\Device Parameters";
+        const string RunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+        const string RunVal = "WoaLgG8VolFix";
 
         public static void RunCmd(string exe, string args, int timeoutMs = 8000)
         {
@@ -141,6 +342,45 @@ namespace WoaChargeOtgSwitch
             }
             catch { }
             RunCmd("pnputil.exe", "/restart-device \"ACPI\\QCOM0597\\0\"");
+        }
+
+        public static bool IsVolFixRunning()
+        {
+            Mutex m;
+            if (Mutex.TryOpenExisting(@"Global\WoaLgG8VolFixDaemon", out m))
+            {
+                m.Dispose();
+                return true;
+            }
+            return false;
+        }
+
+        public static void EnsureVolFixDaemonAndAutorun(bool enable)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (k != null)
+                    {
+                        if (enable) k.SetValue(RunVal, "\"" + Application.ExecutablePath + "\" --volfix", RegistryValueKind.String);
+                        else k.DeleteValue(RunVal, false);
+                    }
+                }
+            }
+            catch { }
+
+            if (enable && !IsVolFixRunning())
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--volfix")
+                    {
+                        UseShellExecute = true
+                    });
+                }
+                catch { }
+            }
         }
 
         public static bool TryGetDriverStatus(out Native.LGE_SMB5_STATUS st, out int winErr)
@@ -224,7 +464,7 @@ namespace WoaChargeOtgSwitch
 
         public static string SwitchToCharge()
         {
-            SetUrsRoleMode(2); // Function / Device
+            SetUrsRoleMode(2);
             int err;
             if (!SetDriverMode(Native.LGE_USB_MODE_CHARGE, out err))
             {
@@ -239,7 +479,7 @@ namespace WoaChargeOtgSwitch
         {
             int err;
             SetDriverMode(Native.LGE_USB_MODE_OTG_HOST, out err);
-            SetUrsRoleMode(1); // Host / OTG
+            SetUrsRoleMode(1);
             return "DA BAT CONG CHUYEN DU LIEU (5V OTG Host Mode)!";
         }
     }
@@ -247,13 +487,13 @@ namespace WoaChargeOtgSwitch
     class MainForm : Form
     {
         Label lblStatus;
-        Button btnCharge, btnOtg, btnBright, btnRefresh;
-        Timer timer;
+        Button btnCharge, btnOtg, btnBright, btnVolFix, btnRefresh;
+        System.Windows.Forms.Timer timer;
 
         public MainForm()
         {
-            Text = "LG G8 (alphaplus) - WOA Sac Pin & Cong Chuyen OTG";
-            ClientSize = new Size(560, 420);
+            Text = "LG G8 (alphaplus) - WOA Sac, OTG, Do Sang & Am Luong";
+            ClientSize = new Size(560, 470);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -262,7 +502,7 @@ namespace WoaChargeOtgSwitch
 
             var title = new Label
             {
-                Text = "LG G8 ThinQ (PM8150B SMB5) - Che Do USB-C",
+                Text = "LG G8 ThinQ (WOA) - Dieu Khien Phan Cung",
                 Font = new Font("Segoe UI", 13, FontStyle.Bold),
                 ForeColor = Color.FromArgb(120, 200, 255),
                 Location = new Point(18, 14),
@@ -275,7 +515,7 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(34, 38, 46),
                 ForeColor = Color.FromArgb(230, 235, 240),
                 Location = new Point(18, 52),
-                Size = new Size(524, 205),
+                Size = new Size(524, 215),
                 Padding = new Padding(10),
                 BorderStyle = BorderStyle.FixedSingle
             };
@@ -287,7 +527,7 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(34, 139, 84),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(18, 272),
+                Location = new Point(18, 280),
                 Size = new Size(254, 64)
             };
             btnCharge.Click += (s, e) => { string msg = SwitchHelper.SwitchToCharge(); RefreshStatus(msg); };
@@ -299,10 +539,28 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(38, 108, 198),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(288, 272),
+                Location = new Point(288, 280),
                 Size = new Size(254, 64)
             };
             btnOtg.Click += (s, e) => { string msg = SwitchHelper.SwitchToOtg(); RefreshStatus(msg); };
+
+            btnVolFix = new Button
+            {
+                Text = "Bat Fix Am Luong Loa (0-100%)",
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                BackColor = Color.FromArgb(126, 68, 186),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Location = new Point(18, 356),
+                Size = new Size(524, 44)
+            };
+            btnVolFix.Click += (s, e) =>
+            {
+                SwitchHelper.EnsureVolFixDaemonAndAutorun(true);
+                float pct; int cnt; string err;
+                CoreAudioVolumeFix.SyncMasterToSessions(out pct, out cnt, out err);
+                RefreshStatus("Da bat Fix Am Luong Loa & tu chay cung Windows!");
+            };
 
             btnBright = new Button
             {
@@ -311,8 +569,8 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(186, 110, 28),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(18, 350),
-                Size = new Size(340, 46)
+                Location = new Point(18, 410),
+                Size = new Size(340, 44)
             };
             btnBright.Click += (s, e) => { SwitchHelper.ApplyBrightness(25); RefreshStatus("Da dat do sang ve 25%."); };
 
@@ -323,17 +581,18 @@ namespace WoaChargeOtgSwitch
                 BackColor = Color.FromArgb(65, 70, 82),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Location = new Point(372, 350),
-                Size = new Size(170, 46)
+                Location = new Point(372, 410),
+                Size = new Size(170, 44)
             };
             btnRefresh.Click += (s, e) => RefreshStatus(null);
 
-            Controls.AddRange(new Control[] { title, lblStatus, btnCharge, btnOtg, btnBright, btnRefresh });
+            Controls.AddRange(new Control[] { title, lblStatus, btnCharge, btnOtg, btnVolFix, btnBright, btnRefresh });
 
-            timer = new Timer { Interval = 2500 };
+            timer = new System.Windows.Forms.Timer { Interval = 2500 };
             timer.Tick += (s, e) => RefreshStatus(null);
             timer.Start();
 
+            SwitchHelper.EnsureVolFixDaemonAndAutorun(true);
             RefreshStatus(null);
         }
 
@@ -362,12 +621,18 @@ namespace WoaChargeOtgSwitch
             int urs = SwitchHelper.GetUrsRoleMode();
             string ursStr = urs == 2 ? "2 (Function / Sac)" : (urs == 1 ? "1 (Host / OTG)" : urs.ToString());
 
+            float volPct; int sessCnt; string volErr;
+            bool volOk = CoreAudioVolumeFix.SyncMasterToSessions(out volPct, out sessCnt, out volErr);
+            bool daemonOn = SwitchHelper.IsVolFixRunning();
+
             Native.LGE_SMB5_STATUS st;
             int err;
             string info = "";
             if (!string.IsNullOrEmpty(banner)) info += ">> " + banner + "\r\n\r\n";
             info += "Windows Pin  : " + batPct + " | " + acStr + "\r\n";
             info += "URS RoleMode : " + ursStr + "\r\n";
+            info += "Fix Am Luong : " + (daemonOn ? "DANG BAT" : "TAT") +
+                    (volOk ? (" (Master=" + Math.Round(volPct) + "%, App=" + sessCnt + ")") : (" (" + volErr + ")")) + "\r\n";
 
             if (SwitchHelper.TryGetDriverStatus(out st, out err))
             {
@@ -398,9 +663,17 @@ namespace WoaChargeOtgSwitch
             if (args.Length > 0)
             {
                 string a = args[0].ToLowerInvariant();
-                if (a == "--charge") { SwitchHelper.SwitchToCharge(); return; }
-                if (a == "--otg")    { SwitchHelper.SwitchToOtg(); return; }
+                if (a == "--charge")   { SwitchHelper.SwitchToCharge(); return; }
+                if (a == "--otg")      { SwitchHelper.SwitchToOtg(); return; }
                 if (a == "--bright25") { SwitchHelper.ApplyBrightness(25); return; }
+                if (a == "--volfix")   { CoreAudioVolumeFix.RunTrayDaemon(); return; }
+                if (a == "--voltest")
+                {
+                    float pct; int cnt; string err;
+                    bool ok = CoreAudioVolumeFix.SyncMasterToSessions(out pct, out cnt, out err);
+                    Console.WriteLine("VOLTEST ok={0} master={1:F1}% sessions={2} err={3}", ok, pct, cnt, err);
+                    return;
+                }
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

@@ -11,6 +11,8 @@ sc.exe stop LgeSmb5Charger >nul 2>&1
 sc.exe delete LgeSmb5Charger >nul 2>&1
 del /f /q "%SystemRoot%\System32\drivers\LgeSmb5Charger.sys" >nul 2>&1
 reg delete "HKLM\SYSTEM\CurrentControlSet\Services\ACPI\Parameters\DSDT\QCOMM_\SDM8150_\00000004" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v "WoaLgG8VolFix" /f >nul 2>&1
+taskkill /f /im WOA_Charge_OTG_Switch.exe >nul 2>&1
 
 powershell -NoProfile -Command ^
   "$svc = 'HKLM:\SYSTEM\CurrentControlSet\Services\G8OemPanel';" ^

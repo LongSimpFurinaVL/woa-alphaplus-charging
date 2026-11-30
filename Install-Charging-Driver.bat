@@ -75,17 +75,20 @@ powershell -NoProfile -Command ^
   "$s3 = $ws.CreateShortcut(\"$pub\Bat CONG CHUYEN DL (OTG).lnk\"); $s3.TargetPath = 'C:\WOA-Tools\WOA_Charge_OTG_Switch.exe'; $s3.Arguments = '--otg'; $s3.Save();" ^
   "$s4 = $ws.CreateShortcut(\"$pub\Do Sang 25%% (Tiet Kiem Pin).lnk\"); $s4.TargetPath = 'C:\WOA-Tools\WOA_Charge_OTG_Switch.exe'; $s4.Arguments = '--bright25'; $s4.Save();"
 
-echo [7/7] Starting LgeSmb5Charger Driver, Enabling Charging ^& Safe 25%% Brightness...
+echo [7/7] Starting LgeSmb5Charger Driver, Volume Fix, Charging ^& 25%% Brightness...
 sc.exe start LgeSmb5Charger
+reg add "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v "WoaLgG8VolFix" /t REG_SZ /d "\"C:\WOA-Tools\WOA_Charge_OTG_Switch.exe\" --volfix" /f >nul
+start "" "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" --volfix
 "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" --charge
 "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" --bright25
 
 echo.
 echo ====================================================================
-echo   CAI DAT HOAN TAT (v1.1)!
-echo   - Da cai LgeSmb5Charger.sys ^& nut chuyen Sac Pin / Cổng Chuyển DL (OTG).
+echo   CAI DAT HOAN TAT (v1.2.0)!
+echo   - Da cai LgeSmb5Charger.sys ^& nut chuyen Sac Pin / Cong Chuyen DL (OTG).
 echo   - Da va loi G8OemPanel.sys (het nhap nhay ^& het den man hinh khi keo do sang).
-echo   - Vui long KHOI DONG LAI WINDOWS 1 LAN de DSDT Pin ^& G8OemPanel moi nap day du!
+echo   - Da bat Fix Am Luong Loa (0-100%% muot ma) ^& tu chay cung Windows.
+echo   - Vui long KHOI DONG LAI WINDOWS 1 LAN de DSDT Pin ^& G8OemPanel nap day du!
 echo ====================================================================
 start "" "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe"
 pause
