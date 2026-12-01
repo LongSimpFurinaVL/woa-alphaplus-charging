@@ -15,6 +15,10 @@ reg delete "HKLM\SOFTWARE\Microsoft\Windows\Dwm" /v OverlayTestMode /f >nul 2>&1
 reg delete "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v "WoaLgG8VolFix" /f >nul 2>&1
 taskkill /f /im WOA_Charge_OTG_Switch.exe >nul 2>&1
 
+if exist "%~dp0src\Install-RTL9210-BOT.ps1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0src\Install-RTL9210-BOT.ps1" -InfPath "%~dp0bin\RTL9210BOT.inf" -Remove
+)
+
 powershell -NoProfile -Command ^
   "$svc = 'HKLM:\SYSTEM\CurrentControlSet\Services\G8OemPanel';" ^
   "if (Test-Path $svc) {" ^

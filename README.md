@@ -1,4 +1,4 @@
-# LG G8 ThinQ (`alphaplus` / SM8150) — Windows 11 ARM64 USB Charging, OTG Switcher & OLED Brightness Fix (`v1.1.0`)
+# LG G8 ThinQ (`alphaplus` / SM8150) — Windows 11 ARM64 USB Charging, OTG Switcher & OLED Brightness Fix (`v1.2.0`)
 
 Open-source Windows 11 ARM64 kernel-mode charging driver (`LgeSmb5Charger.sys`), ACPI `DSDT` battery-ID fix, 1-tap **Charge <-> USB OTG Host** switcher (`WOA_Charge_OTG_Switch.exe`), and **SW43410 OLED Brightness Flicker / Black-Screen Fix** (`G8OemPanel.sys` patch) for the **LG G8 ThinQ (`alphaplus`)** running Windows on ARM (`n00b69/woa-alphaplus`).
 
@@ -64,6 +64,13 @@ Disassembling `Drivers\Display\G8OemPanel.sys` (`ACPI\OPLG0800`, `17.34.51.105`)
 2. **`WOA_Charge_OTG_Switch.exe`** — Native ARM64 Win32 GUI + CLI (`--charge`, `--otg`, `--bright25`) 1-tap switcher synchronizing `ACPI\QCOM0597` (`URS0` `RoleSwitchMode`) with `LgeSmb5Charger.sys`.
 3. **`dsdt_lge_charging.aml` (`src/patch_dsdt.py`)** — Patched ACPI `DSDT` fixing `RID2`/`RID3` (`4 kΩ..9 kΩ`) so `qcbattmngr8150.sys` accepts LG's `91 kΩ` `LGE_BLT41` battery.
 4. **`G8OemPanel.sys` (`src/patch_panel_brightness.py`)** — Patched & test-signed ARM64 OLED panel driver fixing `DCS 0x51` Big-Endian byte order and safe minimum OLED luminance.
+5. **`RTL9210BOT.inf` + `src/Install-RTL9210-BOT.ps1`** — Device-specific compatibility driver for Realtek RTL9210B-CG SSD enclosures (`VID_0BDA&PID_9210`). It binds Windows `USBSTOR.SYS` Bulk-Only Transport instead of `UASPStor.sys`, avoiding repeated UASP resets and Disk 7 I/O retries observed on the LG G8 Qualcomm xHCI stack.
+
+## RTL9210B-CG external SSD fix
+
+On affected LG G8 Windows installations, the RTL9210B-CG enclosure can enumerate during boot and then disappear after `UASPStor` resets the device. The installer now adds an exact VID/PID driver match that reuses the Windows inbox `USBSTOR.SYS` driver. Other USB storage devices keep their normal drivers.
+
+After installation, keep the SSD connected and reboot Windows once. A working device appears as `Realtek RTL9210B-CG USB Device` under `USBSTOR`, and its volume remains readable after repeated file access. The uninstaller removes the compatibility package and lets Windows select its stock storage driver again.
 
 ---
 

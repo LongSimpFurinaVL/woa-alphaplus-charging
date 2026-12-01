@@ -1,0 +1,31 @@
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = SCSIAdapter
+ClassGuid   = {4d36e97b-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+DriverVer   = 12/01/2026,2.2.0.0
+CatalogFile = RTL9210BOT.cat
+PnpLockdown = 1
+
+[Manufacturer]
+%ProviderName% = Models,NTarm64
+
+[Models.NTarm64]
+%DeviceName% = RTL9210BOT, USB\VID_0BDA&PID_9210
+
+[RTL9210BOT.NT]
+Include = usbstor.inf
+Needs   = USBSTOR_BULK.NT
+FeatureScore = 00
+
+[RTL9210BOT.NT.HW]
+Include = usbstor.inf
+Needs   = USBSTOR_BULK.NT.HW
+
+[RTL9210BOT.NT.Services]
+Include = usbstor.inf
+Needs   = USBSTOR_BULK.NT.Services
+
+[Strings]
+ProviderName = "LG G8 WOA Community"
+DeviceName   = "Realtek RTL9210B-CG USB Mass Storage (BOT compatibility)"

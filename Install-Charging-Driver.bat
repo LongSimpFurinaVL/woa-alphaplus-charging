@@ -67,6 +67,15 @@ echo [6/7] Installing WOA_Charge_OTG_Switch.exe ^& Desktop Buttons...
 if not exist "C:\WOA-Tools" mkdir "C:\WOA-Tools"
 copy /y "%BIN%\WOA_Charge_OTG_Switch.exe" "C:\WOA-Tools\WOA_Charge_OTG_Switch.exe" >nul
 
+echo Installing RTL9210B-CG SSD BOT compatibility driver...
+if exist "%BIN%\RTL9210BOT.inf" if exist "%~dp0src\Install-RTL9210-BOT.ps1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0src\Install-RTL9210-BOT.ps1" -InfPath "%BIN%\RTL9210BOT.inf"
+    if errorlevel 1 (
+        echo ERROR: RTL9210 BOT compatibility driver installation failed.
+        exit /b 1
+    )
+)
+
 powershell -NoProfile -Command ^
   "$ws = New-Object -ComObject WScript.Shell;" ^
   "$dirs = @([Environment]::GetFolderPath('Desktop'), 'C:\Users\Public\Desktop') | Select-Object -Unique;" ^
